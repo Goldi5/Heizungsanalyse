@@ -19,6 +19,7 @@ from .analysis.rooms import (
     circuit_ranking,
     deviation_stats,
     heating_up_times,
+    judged_stats,
     median_heating_up,
     rank_rooms,
 )
@@ -45,6 +46,10 @@ class RoomTracker:
 
     def stats(self, tolerance: float) -> dict[str, RoomDeviation]:
         return {room_id: deviation_stats(room_readings, tolerance=tolerance) for room_id, room_readings in self._readings.items()}
+
+    def judged(self, tolerance: float) -> dict[str, RoomDeviation]:
+        """Wie ``stats``, aber ohne offene Fenster – Grundlage der Hinweise."""
+        return {room_id: judged_stats(room_readings, tolerance=tolerance) for room_id, room_readings in self._readings.items()}
 
     def heating_up(
         self, *, trigger: float, tolerance: float, max_minutes: float, min_gap: float = 1.0, min_episodes: int = 3

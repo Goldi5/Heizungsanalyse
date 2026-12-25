@@ -27,7 +27,10 @@ def advise(rooms: Sequence[Mapping[str, Any]], controls: Sequence[Mapping[str, A
     """Ein Vorschlag je Heizkreis mit Räumen und Raum-Soll-Regler."""
     by_circuit: dict[str, list[Mapping[str, Any]]] = {}
     for room in rooms:
-        dev = room.get("deviation") or {}
+        dev = room.get("judged") or room.get("deviation") or {}
+        if (room.get("judged") or {}).get("reason"):
+            continue  # Heizkörper aus, Fenster offen oder kein eingestelltes Soll: sagt nichts über die Heizkurve
+        room = {**room, "deviation": dev}
         if room.get("circuit") and (dev.get("samples") or 0) >= MIN_SAMPLES and dev.get("median") is not None:
             by_circuit.setdefault(str(room["circuit"]), []).append(room)
 

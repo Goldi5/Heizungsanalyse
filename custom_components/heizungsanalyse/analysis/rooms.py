@@ -8,8 +8,8 @@ und keine sekundengenaue Auswertung.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 
 from .heating_curve import percentile
 
@@ -24,6 +24,9 @@ class RoomReading:
     target_c: float
     circuit: str | None = None
     valve: float | None = None
+    window_open: bool = False
+    heating: bool | None = None  # None: das Entity meldet es nicht (z. B. Fußboden ohne Thermostat)
+    default_target: bool = False  # Soll ist nur der Standardwert, niemand hat ihn eingestellt
 
     @property
     def deviation(self) -> float:
@@ -39,6 +42,9 @@ class RoomDeviation:
     under_share: float | None
     over_share: float | None
     samples: int
+    window_share: float | None = None  # Zeitanteil, der wegen offenem Fenster nicht gewertet wurde
+    passive_over_share: float | None = None  # Anteil von „zu warm“, in dem der Raum gar nicht geheizt wurde
+    default_target: bool = False  # Soll ist nur ein Standardwert (Stand der letzten Stichprobe)
 
     def as_dict(self) -> dict[str, float | int | None]:
         return {
@@ -77,6 +83,59 @@ def deviation_stats(readings: Sequence[RoomReading], *, tolerance: float = 1.0) 
         over_share=round(over, 3),
         samples=len(values),
     )
+
+
+RECOVERY = timedelta(hours=6)  # so lange darf ein Raum nach dem Lüften brauchen, bis er wieder zählt
+HEAT_MEMORY = timedelta(hours=3)  # so lange nach dem Heizen gilt „zu warm“ noch als Folge der Heizung
+
+
+def judged_stats(readings: Sequence[RoomReading], *, tolerance: float = 1.0) -> RoomDeviation:
+    """Abweichung, wie sie der Heizung zugerechnet werden kann (Grundlage der Raumhinweise).
+
+    * Offenes Fenster zählt nicht, ebenso die Zeit danach, bis der Raum sein Soll wieder
+      erreicht hat (höchstens ``RECOVERY``) – sonst wird aus Lüften „Heizkörper zu schwach“.
+    * ``passive_over_share`` sagt, wie oft ein zu warmer Raum gar nicht geheizt wurde: nach einer
+      Absenkung oder durch Sonne und Nachbarräume. Daran kann die Heizung nichts ändern.
+    """
+    ordered = sorted(readings, key=lambda item: item.at)
+    if not ordered:
+        return RoomDeviation(None, None, None, None, 0)
+    counted: list[RoomReading] = []
+    closed_at: datetime | None = None
+    window_before = False
+    last_heat: datetime | None = None
+    over = passive = 0
+    for reading in ordered:
+        if reading.heating:
+            last_heat = reading.at
+        if reading.window_open:
+            window_before = True
+            closed_at = None
+            continue
+        if window_before:
+            window_before = False
+            closed_at = reading.at
+        if closed_at is not None:
+            if reading.deviation < -tolerance and reading.at - closed_at < RECOVERY:
+                continue
+            closed_at = None
+        counted.append(reading)
+        if reading.deviation > tolerance:
+            over += 1
+            if reading.heating is False and (last_heat is None or reading.at - last_heat > HEAT_MEMORY):
+                passive += 1
+    base = deviation_stats(counted, tolerance=tolerance)
+    return replace(
+        base,
+        window_share=round(1 - len(counted) / len(ordered), 3),
+        passive_over_share=round(passive / over, 3) if over else None,
+        default_target=ordered[-1].default_target,
+    )
+
+
+def is_passive_warm(stats: RoomDeviation) -> bool:
+    """Zu warm, aber überwiegend ohne Zutun der Heizung."""
+    return (stats.median or 0) > 0 and (stats.passive_over_share or 0) >= 0.5
 
 
 def heating_up_times(
@@ -179,6 +238,19 @@ def _num(value) -> float | None:
     except (TypeError, ValueError):
         return None
     return number if number == number else None  # NaN aussortieren
+
+
+def climate_flags(attrs: dict | None) -> tuple[bool, bool | None, bool]:
+    """Fenster offen, „heizt gerade“ (``None``: wird nicht gemeldet) und „Soll ist nur Standardwert“."""
+    attrs = attrs or {}
+    window = attrs.get("window_open") is True or attrs.get("paused_by_window") is True
+    action = attrs.get("hvac_action")
+    heating = None if action is None else str(action) in ("heating", "preheating")
+    settings = attrs.get("settings")
+    default_target = (
+        attrs.get("monitor") is True and isinstance(settings, Mapping) and settings.get("comfort_configured") is False
+    )
+    return window, heating, default_target
 
 
 def climate_values(state: str | None, attrs: dict | None) -> tuple[float, float, float | None] | None:

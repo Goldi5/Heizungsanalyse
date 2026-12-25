@@ -1,7 +1,7 @@
-/* Heizungsanalyse 0.9.0b3 - gebaut aus frontend/src (npm run build). Nicht von Hand bearbeiten. */
+/* Heizungsanalyse 0.9.0b4 - gebaut aus frontend/src (npm run build). Nicht von Hand bearbeiten. */
 (() => {
   // src/version.js
-  var HA_VERSION = "0.9.0b3";
+  var HA_VERSION = "0.9.0b4";
 
   // src/i18n.js
   var EN = {
@@ -58,6 +58,10 @@
     "Abweichung zum Soll je Uhrzeit": "Deviation from target by time of day",
     "7 Tage · Median": "7 days · median",
     "nur beobachtet": "monitored only",
+    "kein Soll eingestellt": "no target set",
+    "meist gelüftet": "mostly airing",
+    "warm ohne Heizung": "warm without heating",
+    "Lüften, nicht gewertet": "Airing, not counted",
     "{m} min für 2 K": "{m} min for 2 K",
     "{m} min": "{m} min",
     "noch zu wenig Fälle": "not enough cases yet",
@@ -2017,12 +2021,13 @@ table.tbl td { white-space:nowrap; }
     return `<section class="c"><div class="h"><span>${esc(t("Warmwasserspeicher"))}</span><span class="grow"></span>${w.charging ? statusPill("warn", t("lädt")) : statusPill("mut", t("lädt nicht"))}${q("dhw_tank", ui)}</div>${hb("dhw_tank", ui)}
     <div class="strip">${cell("Ist / Soll", fmt(w.temperature, 1), w.target != null ? `/ ${fmt(w.target, 1)} °C` : "°C")}${cell("Ladungen / Tag", fmt(w.charges_per_day, 1), "")}${cell("Ladedauer", fmt(w.charge_minutes, 0), "min")}${cell("Abkühlung", fmt(w.cooling_k_per_h, 2), "K/h")}${w.cooling_circulation_k_per_h != null || w.cooling_idle_k_per_h != null ? cell("mit / ohne Zirkulation", fmt(w.cooling_circulation_k_per_h, 2), `/ ${fmt(w.cooling_idle_k_per_h, 2)} K/h`) : ""}${w.circulation_hours_per_day != null ? cell("Zirkulation", fmt(w.circulation_hours_per_day, 1), t("h/Tag")) : ""}</div>${tankNote(d)}</section>`;
   }
+  var roomJudged = (r) => r.judged && r.judged.reason ? null : r.judged || r.deviation;
   function viewRaeume8(d, ui, liveRooms) {
     const rooms = d.rooms || [];
     const profiles = d.operation && d.operation.room_profiles || {};
     const devices = (d.devices && d.devices.thermostats || []).reduce((acc, x) => (acc[x.room] = x, acc), {});
     const tol = (d.thresholds || {}).room_deviation_k ?? 1;
-    const off = rooms.filter((r) => r.deviation && r.deviation.median != null && Math.abs(r.deviation.median) > tol / 2);
+    const off = rooms.map((r) => ({ name: r.name, deviation: roomJudged(r) })).filter((r) => r.deviation && r.deviation.median != null && Math.abs(r.deviation.median) > tol / 2);
     const worst = off.sort((a, b) => Math.abs(b.deviation.median) - Math.abs(a.deviation.median))[0];
     const sentence = worst ? t("<b>{r}</b> ist am häufigsten neben dem Soll: im Median {m} K, {p} % der Zeit {w}.", {
       r: esc(worst.name),
@@ -2044,9 +2049,12 @@ table.tbl td { white-space:nowrap; }
     const cards = rooms.map((r) => {
       const lv = liveRooms[r.climate_entity] || {};
       const dev = devices[r.id] || {};
-      const m = r.deviation && r.deviation.median;
+      const reason = r.judged && r.judged.reason;
+      const jd = roomJudged(r);
+      const m = jd && jd.median;
       const tone = m == null ? "mut" : Math.abs(m) <= 0.5 ? "ok" : Math.abs(m) <= tol ? "warn" : "bad";
-      const tag = m == null ? dev.monitor ? t("nur beobachtet") : t("keine Daten") : tone === "ok" ? t("passt") : m > 0 ? t("zu warm {p} %", { p: fmt((r.deviation.over_share || 0) * 100, 0) }) : t("zu kalt {p} %", { p: fmt((r.deviation.under_share || 0) * 100, 0) });
+      const tag = reason === "default_target" ? t("kein Soll eingestellt") : reason === "window" ? t("meist gelüftet") : reason === "not_heated" ? t("warm ohne Heizung") : m == null ? dev.monitor ? t("nur beobachtet") : t("keine Daten") : tone === "ok" ? t("passt") : m > 0 ? t("zu warm {p} %", { p: fmt((jd.over_share || 0) * 100, 0) }) : t("zu kalt {p} %", { p: fmt((jd.under_share || 0) * 100, 0) });
+      const win = r.judged && r.judged.window_share || 0;
       const valve = lv.valve ?? dev.valve;
       const heatup = dev.heatup_minutes_2k != null ? t("{m} min für 2 K", { m: fmt(dev.heatup_minutes_2k, 0) }) : r.heating_up_min != null ? t("{m} min", { m: fmt(r.heating_up_min, 0) }) : t("noch zu wenig Fälle");
       const trv = (dev.trvs || []).map((x) => x.device && [x.device.manufacturer, x.device.model].filter(Boolean).join(" ")).filter(Boolean)[0];
@@ -2055,6 +2063,7 @@ table.tbl td { white-space:nowrap; }
         ${valve != null ? `<div class="row2"><span>${esc(t("Ventil"))}</span><span>${fmt(valve, 0)} %</span></div><div class="meter"><i style="width:${Math.min(100, valve)}%"></i></div>` : `<div class="row2"><span>${esc(t("Ventil"))}</span><span>${esc(dev.monitor ? t("ohne Thermostat") : t("meldet keinen Wert"))}</span></div>`}
         <div class="row2"><span>${esc(t("Aufheizen"))}</span><span>${esc(heatup)}</span></div>
         ${trv || dev.battery != null ? `<div class="row2"><span>${esc(trv || t("Fühler"))}</span><span>${dev.battery != null ? esc(t("Batterie {b} %", { b: fmt(dev.battery, 0) })) : ""}</span></div>` : ""}
+        ${win >= 0.05 ? `<div class="row2"><span>${esc(t("Lüften, nicht gewertet"))}</span><span>${fmt(win * 100, 0)} %</span></div>` : ""}
         <div class="fd">${esc(r.circuit_name || "")}</div></div>`;
     }).join("");
     return `${say(sentence)}<div class="grid">${heat}</div><div class="grid rooms">${cards}</div>`;

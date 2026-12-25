@@ -13,7 +13,7 @@ from typing import Any
 
 from .circuits import CircuitStats, MixerStats
 from .cop import CopBin
-from .rooms import RoomDeviation
+from .rooms import RoomDeviation, is_passive_warm
 from .types import DaySample
 
 SEVERITY_WARNING = "warning"
@@ -214,7 +214,7 @@ MIN_ROOM_SAMPLES = 144
 def _room_deviation(results: FindingsInput, thresholds: Thresholds) -> list[Finding]:
     findings: list[Finding] = []
     for room_id, stats in results.room_stats.items():
-        if stats.median is None or stats.samples < MIN_ROOM_SAMPLES:
+        if stats.median is None or stats.samples < MIN_ROOM_SAMPLES or stats.default_target:
             continue
         if stats.median < -thresholds.room_deviation_k:
             findings.append(
@@ -230,7 +230,7 @@ def _room_deviation(results: FindingsInput, thresholds: Thresholds) -> list[Find
                     evidence={"samples": stats.samples, "under_share": stats.under_share},
                 )
             )
-        elif stats.median > thresholds.room_deviation_k:
+        elif stats.median > thresholds.room_deviation_k and not is_passive_warm(stats):
             findings.append(
                 Finding(
                     id="F05",
@@ -479,9 +479,9 @@ def _room_target_plausible(results: FindingsInput, thresholds: Thresholds) -> li
     findings: list[Finding] = []
     for room_id, stats in (results.room_stats or {}).items():
         median = getattr(stats, "median", None)
-        if median is None:
+        if median is None or abs(median) < 3.0 or stats.samples < MIN_ROOM_SAMPLES:
             continue
-        if abs(median) < 3.0:
+        if stats.default_target or is_passive_warm(stats):
             continue
         name = results.room_names.get(room_id, room_id)
         findings.append(

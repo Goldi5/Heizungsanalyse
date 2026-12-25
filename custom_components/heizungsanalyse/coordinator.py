@@ -58,7 +58,7 @@ from .analysis.onoff import (
     value_at,
 )
 from .analysis.operation import cycle_histogram, hour_profile, night_runs, timeline
-from .analysis.rooms import RoomDeviation, RoomReading, climate_values
+from .analysis.rooms import RoomDeviation, RoomReading, climate_flags, climate_values
 from .analysis.series import build_samples, counter_by_day, energy_by_day, mean_by_day
 from .analysis.types import DaySample, HourSample
 from .const import (
@@ -190,6 +190,7 @@ class AnalysisSnapshot:
     findings: list[Finding]
     thresholds: Thresholds
     hydraulics: dict = field(default_factory=dict)
+    rooms_judged: dict[str, RoomDeviation] = field(default_factory=dict)
     buffer_system: bool = False
     costs: dict = field(default_factory=dict)
 
@@ -401,6 +402,7 @@ class HeizungsanalyseCoordinator(DataUpdateCoordinator[AnalysisSnapshot]):
         now = dt_util.utcnow()
         self._track(now)
         room_stats = self._rooms.stats(ROOM_TOLERANCE)
+        room_judged = self._rooms.judged(ROOM_TOLERANCE)
         circuit_of = {room[CONF_ID]: room.get(CONF_CIRCUIT) for room in self._rooms_config() if CONF_ID in room}
 
         thresholds = Thresholds.from_options(self.entry.options.get(CONF_THRESHOLDS))
@@ -408,7 +410,7 @@ class HeizungsanalyseCoordinator(DataUpdateCoordinator[AnalysisSnapshot]):
             daily=daily,
             samples=samples,
             thresholds=thresholds,
-            room_stats=room_stats,
+            room_stats=room_judged,
             power_source=power_source,
             cop_short=cop_window(samples, days=COP_SHORT_DAYS, source=power_source),
             trend=cop_curve(samples),
@@ -428,6 +430,7 @@ class HeizungsanalyseCoordinator(DataUpdateCoordinator[AnalysisSnapshot]):
             power_source=power_source,
             days_with_data=sum(1 for sample in samples if sample.heat_kwh is not None),
             rooms=room_stats,
+            rooms_judged=room_judged,
             heating_up=self._rooms.heating_up(
                 trigger=HEATING_UP_TRIGGER,
                 tolerance=HEATING_UP_TOLERANCE,
@@ -1006,6 +1009,7 @@ class HeizungsanalyseCoordinator(DataUpdateCoordinator[AnalysisSnapshot]):
             valve_state = self.hass.states.get(valve_id)
             if valve_state is not None:
                 valve = _as_float(valve_state.state)
+        window_open, heating, default_target = climate_flags(dict(state.attributes))
         return RoomReading(
             at=now,
             room_id=str(room[CONF_ID]),
@@ -1013,6 +1017,9 @@ class HeizungsanalyseCoordinator(DataUpdateCoordinator[AnalysisSnapshot]):
             target_c=target,
             circuit=room.get(CONF_CIRCUIT),
             valve=valve,
+            window_open=window_open,
+            heating=heating,
+            default_target=default_target,
         )
 
     def _on_off(self, entity_id: str | None) -> bool | None:
@@ -1107,11 +1114,14 @@ class HeizungsanalyseCoordinator(DataUpdateCoordinator[AnalysisSnapshot]):
             rows = climate_rows.get(room.get(CONF_CLIMATE_ENTITY) or "", [])
             if not rows or CONF_ID not in room:
                 continue
-            values = [(at, climate_values(state, attrs)) for at, state, attrs in rows]
+            values = [
+                (at, None if (found := climate_values(state, attrs)) is None else (*found, *climate_flags(attrs)))
+                for at, state, attrs in rows
+            ]
             for at, value in value_at(values, times):
                 if value is None:
                     continue
-                current, target, valve = value
+                current, target, valve, window_open, heating, default_target = value
                 if target < ROOM_MIN_TARGET:
                     continue
                 readings.append(
@@ -1122,6 +1132,9 @@ class HeizungsanalyseCoordinator(DataUpdateCoordinator[AnalysisSnapshot]):
                         target_c=target,
                         circuit=room.get(CONF_CIRCUIT),
                         valve=valve,
+                        window_open=window_open,
+                        heating=heating,
+                        default_target=default_target,
                     )
                 )
         readings.sort(key=lambda item: item.at)

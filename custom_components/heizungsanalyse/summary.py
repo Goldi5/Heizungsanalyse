@@ -17,6 +17,7 @@ from .analysis.findings import Finding
 from .analysis.heating_curve import CurveBin
 from .analysis.hydraulics import cop_with_dhw
 from .analysis.periods import summarize, within
+from .analysis.rooms import is_passive_warm
 from .analysis.types import DaySample
 from .findings_text import render
 
@@ -106,6 +107,7 @@ CHECKS: tuple[str, ...] = ("cop", "flow", "starts", "runtime", "rooms", "pumps",
 KEY_CHECKS = ("cop", "flow")
 MIN_COVERAGE = 0.7
 MIN_ROOM_SAMPLES = 144
+ROOM_WARM_K = 1.0  # ab hier gilt ein Raum im Median als zu warm
 
 
 def coverage(snapshot: Any, circuits: Sequence[Mapping[str, Any]], sources: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -299,6 +301,20 @@ def _bins_curve(bins: Sequence[CurveBin]) -> list[dict[str, Any]]:
     return [{"lower": b.lower, "upper": b.upper, "target_flow": _r(b.target_flow_c, 1), "days": b.days} for b in bins]
 
 
+def _judged(stats: Any) -> dict[str, Any] | None:
+    """Abweichung ohne offene Fenster samt Begründung, warum ein Raum nicht gewertet wird."""
+    if stats is None:
+        return None
+    reason = None
+    if stats.default_target:
+        reason = "default_target"
+    elif stats.samples < MIN_ROOM_SAMPLES and (stats.window_share or 0) >= 0.5:
+        reason = "window"
+    elif is_passive_warm(stats) and stats.median > ROOM_WARM_K:
+        reason = "not_heated"
+    return {**stats.as_dict(), "window_share": stats.window_share, "passive_over_share": stats.passive_over_share, "reason": reason}
+
+
 def build_summary(
     snapshot: Any,
     *,
@@ -335,6 +351,7 @@ def build_summary(
                 "climate_entity": room.get("climate_entity"),
                 "valve_available": bool(room.get("valve_position_entity")),
                 "deviation": stats.as_dict() if stats is not None else None,
+                "judged": _judged(getattr(snapshot, "rooms_judged", {}).get(room_id)),
                 "heating_up_min": _r(snapshot.heating_up.get(room_id), 0),
             }
         )

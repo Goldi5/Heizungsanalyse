@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
+from unittest.mock import patch
 
 from homeassistant.util import dt as dt_util
 
-from custom_components.heizungsanalyse.data_access import parse_daily_rows, parse_hourly_rows
+from custom_components.heizungsanalyse.data_access import async_read_metadata, parse_daily_rows, parse_hourly_rows
 
 
 def _local_midnight_utc(year: int, month: int, day: int) -> datetime:
@@ -60,3 +61,21 @@ def test_parse_rows_with_unix_timestamps() -> None:
     assert values[0].change == 97.0
     hourly = parse_hourly_rows([{"start": start.timestamp() * 1000, "mean": 31.6}])
     assert hourly[0].hour == start
+
+
+async def test_read_metadata_through_real_executor_signature(hass) -> None:
+    """``Recorder.async_add_executor_job`` nimmt keine Schlüsselwort-Argumente."""
+
+    class _Recorder:
+        async def async_add_executor_job(self, target, *args):
+            return target(*args)
+
+    def _get_metadata(hass, *, statistic_ids=None):
+        return {key: (1, {"statistic_id": key}) for key in statistic_ids}
+
+    with (
+        patch("custom_components.heizungsanalyse.data_access.get_instance", return_value=_Recorder()),
+        patch("custom_components.heizungsanalyse.data_access.statistics.get_metadata", _get_metadata),
+    ):
+        result = await async_read_metadata(hass, {"sensor.a"})
+    assert "sensor.a" in result

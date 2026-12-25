@@ -14,8 +14,8 @@ Ereignis `heizungsanalyse_findings`, wenn sich das Ergebnis ändert.
 | F01 | Median Ist−Soll-Vorlauf über 7 Tage größer als Schwelle | warning | Stundenstatistik Vorlauf/Soll |
 | F02 | Starts pro Tag über Schwelle (Außentemperatur über 0 °C) oder Laufzeit je Zyklus unter Schwelle | warning | Zähler + Tagesproben |
 | F03 | Pumpen-Leerlaufanteil eines Kreises über Schwelle | warning | Stichproben Pumpe/Verdichter |
-| F04 | Raum-Median mehr als Schwelle unter Soll | warning | Stichproben Climate |
-| F05 | Raum-Median mehr als Schwelle über Soll | warning | Stichproben Climate |
+| F04 | Raum-Median mehr als Schwelle unter Soll, ohne Zeiten mit offenem Fenster | warning | Stichproben Climate |
+| F05 | Raum-Median mehr als Schwelle über Soll, sofern der Raum dabei geheizt wurde | warning | Stichproben Climate |
 | F06 | Heizstab-Laufzeit pro Tag über Schwelle | info | Tagesmittel des Status-Sensors |
 | F07 | Zwei gemappte Sensoren liefern identische Tagesmittel (mind. 7 Tage) | info | Tagesmittel |
 | F08 | Pflichtquelle länger als 1 Stunde `unavailable`/`unknown` | warning | Zustand + `last_changed` |
@@ -28,6 +28,24 @@ Ereignis `heizungsanalyse_findings`, wenn sich das Ergebnis ändert.
 
 F09 ist eine Näherung: die Statistik eines Binärsensors liefert Stunden, keine
 Schaltvorgänge. Deshalb heißt die Regel "Abtau-Stunden", nicht "Abtauungen".
+
+### Was bei Räumen nicht zählt
+
+F04, F05, F17 und der Heizkurven-Assistent werten nur Zeiten, für die die
+Heizung etwas kann:
+
+- **Offenes Fenster** (`window_open` oder `paused_by_window` am Climate-Entity):
+  Diese Zeit zählt nicht. Danach zählt der Raum erst wieder, wenn er bis auf
+  1 K an sein Soll heran ist, spätestens nach 6 Stunden.
+- **Zu warm ohne Heizen:** Meldet der Thermostat seit mehr als 3 Stunden kein
+  Heizen (`hvac_action`), kommt die Wärme von Sonne, Nachbarräumen oder aus der
+  Zeit vor der Absenkung. Überwiegt das, entsteht kein „zu warm“.
+- **Kein Soll eingestellt:** Beobachtungsräume aus Raumklima ohne eigene
+  Komforttemperatur haben nur den Standardwert. Sie werden nicht bewertet.
+
+Der Sensor „Abweichung“ und die Uhrzeiten-Grafik zeigen weiter alle Messwerte.
+Thermostate, die Fenster oder Heizbetrieb nicht melden, werden wie bisher
+bewertet.
 
 ## Schwellen
 

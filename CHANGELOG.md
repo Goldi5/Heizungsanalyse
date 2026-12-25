@@ -1,3 +1,22 @@
+## 0.9.0b4 – 2026-12-25 (Beta)
+
+### Verbessert
+- **Raumhinweise werten nur, wofür die Heizung etwas kann:**
+  - Zeiten mit offenem Fenster zählen nicht mehr, ebenso das Aufheizen danach
+    (höchstens 6 Stunden). Ein gelüfteter Raum gilt damit nicht als „zu kalt“.
+  - Ein Raum, der warm ist, obwohl sein Heizkörper gar nicht heizt, wird nicht
+    mehr als „zu warm“ gemeldet.
+  - Beobachtungsräume aus Raumklima ohne eigene Komforttemperatur werden nicht
+    bewertet.
+- Der Heizkurven-Assistent rechnet mit denselben Werten.
+- **Räume:** Die Kacheln nennen den Grund, wenn ein Raum nicht bewertet wird
+  („meist gelüftet“, „warm ohne Heizung“, „kein Soll eingestellt“), und zeigen
+  den Anteil der Lüftungszeit.
+
+### Behoben
+- Der Diagnose-Download brach mit einem Serverfehler ab.
+- „Raum-Sollwert prüfen“ erscheint erst nach 12 Stunden Messwerten.
+
 ## 0.9.0b3 – 2026-11-21 (Beta)
 
 ### Neu: Heizkurven-Assistent

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime, timedelta
+from functools import partial
 import logging
 from typing import Any
 
@@ -217,7 +218,8 @@ async def async_read_metadata(hass: HomeAssistant, entity_ids: Iterable[str]) ->
         instance = get_instance(hass)
     except KeyError:
         return {}
-    return await instance.async_add_executor_job(statistics.get_metadata, hass, statistic_ids=wanted)
+    # async_add_executor_job nimmt nur Positionsargumente, get_metadata verlangt statistic_ids als Schlüsselwort
+    return await instance.async_add_executor_job(partial(statistics.get_metadata, hass, statistic_ids=wanted))
 
 
 async def async_read_history(
